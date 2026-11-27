@@ -13,4 +13,4 @@ def public_user(user):
 
 
 def own_user(user):
-    return {**public_user(user), "email": user.get("email", ""), "role": user.get("role", "player")}
+    return {**public_user(user), "email": user.get("email", ""), "role": user.get("role", "player"), "following": user.get("following", []), "incoming_requests": user.get("incoming_requests", []), "outgoing_requests": user.get("outgoing_requests", [])}

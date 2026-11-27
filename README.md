@@ -2,6 +2,8 @@
 
 Plataforma gamer con Next.js, FastAPI y MongoDB: perfiles públicos, equipos, sponsors, comunidad, torneos individuales y por equipos, estadísticas por juego y moderación.
 
+Consulta el [catálogo completo de funcionalidades](FUNCIONALIDADES.md) para revisar las capacidades, permisos y limitaciones de la plataforma.
+
 ## Arranque con Docker
 
 Desde la raíz, con Docker Desktop activo:
@@ -31,6 +33,20 @@ El registro público permite elegir **Jugador** o **Empresa / sponsor**. Un juga
 Las empresas publican con su propia identidad, pueden editar su presentación, vincular equipos y organizar torneos. No aparecen en el directorio de jugadores ni se inscriben como jugadores en plantillas o torneos. Sus publicaciones y torneos figuran en su perfil. Las cuentas existentes conservan su acceso; los perfiles de sponsor anteriores siguen siendo editables por su propietario. Los nuevos sponsors se crean desde el registro de empresa.
 
 Solo una sesión administradora puede crear otros administradores desde el panel o `POST /api/admin/admins`. Sus contraseñas requieren al menos 20 caracteres y diversidad de caracteres. Las contraseñas se derivan con scrypt y las sesiones usan cookies HttpOnly.
+
+## Seguimiento, conexiones y comunidad
+
+Seguir a un jugador es una acción unilateral y no crea una conexión. Las conexiones nuevas requieren una solicitud y la aceptación explícita del destinatario. Se pueden rechazar las solicitudes recibidas, cancelar las enviadas y eliminar una conexión. Dejar de seguir y desconectar son acciones independientes. Las conexiones que ya estaban guardadas se conservan.
+
+Comunidad tiene tres apartados:
+
+- **Inicio:** reúne las publicaciones de los jugadores seguidos, las conexiones aceptadas y las publicaciones propias. Un jugador que cumple ambas condiciones aparece una sola vez.
+- **Explorar:** muestra toda la comunidad, con búsqueda por texto, filtro por juego y opciones **Todo**, **Seguidos** y **Conexiones**. Los filtros de Explorar no afectan a Inicio.
+- **Solicitudes:** permite revisar invitaciones recibidas y enviadas. También se pueden gestionar desde el perfil propio o el perfil del otro jugador. La sesión actualiza su estado al recuperar el foco y cada 30 segundos mientras la pestaña está visible; hay un botón para actualizar de inmediato.
+
+Las empresas pueden seguir a jugadores y consultar su inicio. Las conexiones de amistad corresponden a cuentas de jugadores. Los filtros Seguidos y Conexiones muestran publicaciones con identidad de jugador; las publicaciones de equipos y empresas aparecen en Explorar y las propias también en Inicio. Las listas de seguimiento y solicitudes solo se entregan al titular de la cuenta. El filtrado personalizado se calcula en el servidor a partir de la sesión, sin aceptar identidades de otro usuario como parámetro.
+
+La API conserva `POST /api/users/{id}/connect` para enviar solicitudes. La aceptación y el rechazo usan `POST .../connect/accept` y `POST .../connect/reject`; `DELETE .../connect/request` cancela una solicitud enviada y `DELETE .../connect` elimina una conexión. El seguimiento usa `POST` y `DELETE /api/users/{id}/follow`. Las publicaciones admiten `feed=all|home|following|connections`; los tres últimos requieren sesión.
 
 ## Perfiles y rangos
 
@@ -90,7 +106,8 @@ respect-backend/
   store.py                 adaptador compartido MongoDB / SQLite
   modules/
     auth/                  registro, sesiones y credenciales
-    players/               perfiles y conexiones
+    players/               perfiles de jugadores
+    relationships/         seguimiento, solicitudes y conexiones aceptadas
     teams/                 plantillas, capitanes y solicitudes
     sponsors/              organizaciones y equipos vinculados
     publications/          publicaciones, autores, comentarios y reacciones

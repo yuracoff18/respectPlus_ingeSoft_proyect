@@ -128,7 +128,10 @@ class APIIntegrationTests(unittest.TestCase):
         self.assertEqual(updated["role"], "player")
         self.assertEqual(updated["rank"], "Sin sincronizar")
         self.assertEqual(updated["game_profiles"], {})
-        self.assertIn(target["id"], client.call(f"/users/{target['id']}/connect", "POST")[1]["connections"])
+        pending = client.call(f"/users/{target['id']}/connect", "POST")[1]
+        self.assertNotIn(target["id"], pending["connections"])
+        self.assertIn(target["id"], pending["outgoing_requests"])
+        self.assertEqual(other.call(f"/users/{user['id']}/connect/accept", "POST")[0], 200)
         self.assertIn(user["id"], other.call("/auth/me")[1]["connections"])
         post = client.call("/posts", "POST", {"content": "A community achievement", "game": "Valorant"})[1]
         self.assertEqual(post["publisher"]["id"], user["id"])
@@ -136,6 +139,134 @@ class APIIntegrationTests(unittest.TestCase):
         self.assertNotIn(target["id"], other.call(f"/posts/{post['id']}/like", "POST")[1]["likes"])
         self.assertEqual(other.call(f"/posts/{post['id']}/comments", "POST", {"content": "GG, well played!"})[1]["comments"][0]["author"]["id"], target["id"])
         self.assertTrue(all(post["game"] == "Valorant" for post in client.call("/posts?game=Valorant")[1]))
+
+    def test_08_following_and_connection_requests_have_independent_lifecycles(self):
+        alice, a, _ = self.player()
+        bob, b, _ = self.player()
+        outsider, _, _ = self.player()
+        connect_b = f"/users/{b['id']}/connect"
+        connect_a = f"/users/{a['id']}/connect"
+        follow_b = f"/users/{b['id']}/follow"
+        self.assertEqual(Client(self.base).call(connect_b, "POST")[0], 401)
+        self.assertEqual(alice.call(f"/users/{a['id']}/follow", "POST")[0], 400)
+        self.assertEqual(alice.call(f"/users/{a['id']}/connect", "POST")[0], 400)
+        for _ in range(2):
+            self.assertEqual(alice.call(follow_b, "POST")[1]["following"], [b["id"]])
+        self.assertEqual(bob.call("/auth/me")[1]["following"], [])
+        self.assertEqual(bob.call("/auth/me")[1]["connections"], [])
+        for _ in range(2):
+            pending = alice.call(connect_b, "POST")[1]
+            self.assertEqual(pending["outgoing_requests"], [b["id"]])
+            self.assertEqual(pending["connections"], [])
+        self.assertEqual(bob.call("/auth/me")[1]["incoming_requests"], [a["id"]])
+        self.assertEqual(alice.call(connect_b + "/accept", "POST")[0], 409)
+        self.assertEqual(outsider.call(connect_a + "/accept", "POST")[0], 409)
+        self.assertEqual(outsider.call(connect_a + "/reject", "POST")[0], 409)
+        self.assertEqual(bob.call(connect_a, "POST")[0], 409)
+        self.assertEqual(bob.call(connect_a + "/reject", "POST")[1]["incoming_requests"], [])
+        self.assertEqual(alice.call("/auth/me")[1]["outgoing_requests"], [])
+        self.assertEqual(alice.call(connect_b, "POST")[0], 200)
+        self.assertEqual(alice.call(connect_b + "/request", "DELETE")[1]["outgoing_requests"], [])
+        self.assertEqual(bob.call(connect_a + "/accept", "POST")[0], 409)
+        self.assertEqual(bob.call("/auth/me")[1]["incoming_requests"], [])
+        self.assertEqual(alice.call(connect_b, "POST")[0], 200)
+        accepted = bob.call(connect_a + "/accept", "POST")[1]
+        self.assertEqual(accepted["connections"], [a["id"]])
+        self.assertEqual(accepted["incoming_requests"], [])
+        self.assertEqual(accepted["following"], [])
+        current = alice.call("/auth/me")[1]
+        self.assertEqual(current["connections"], [b["id"]])
+        self.assertEqual(current["outgoing_requests"], [])
+        self.assertEqual(alice.call(follow_b, "DELETE")[1]["connections"], [b["id"]])
+        self.assertEqual(alice.call(follow_b, "POST")[0], 200)
+        disconnected = alice.call(connect_b, "DELETE")[1]
+        self.assertEqual(disconnected["connections"], [])
+        self.assertEqual(disconnected["following"], [b["id"]])
+        self.assertEqual(bob.call("/auth/me")[1]["connections"], [])
+        self.assertEqual(alice.call(connect_b, "DELETE")[0], 200)
+        for public in (alice.call("/users")[1] + [alice.call(f"/users/{b['id']}")[1]]):
+            for private in ("following", "incoming_requests", "outgoing_requests"):
+                self.assertNotIn(private, public)
+        company, _, _, _ = self.sponsor()
+        self.assertEqual(company.call(connect_a, "POST")[0], 403)
+        self.assertEqual(company.call(f"/users/{a['id']}/follow", "POST")[0], 200)
+        admin, administrator = self.admin()
+        self.assertEqual(alice.call(f"/users/{administrator['id']}/connect", "POST")[0], 403)
+        self.assertEqual(alice.call(f"/users/{administrator['id']}/follow", "POST")[0], 404)
+
+    def test_09_home_and_explore_scopes_use_following_and_accepted_connections(self):
+        viewer, user, _ = self.player()
+        followed, f, _ = self.player()
+        connected, c, _ = self.player()
+        pending, p, _ = self.player()
+        stranger, _, _ = self.player()
+        own = viewer.call("/posts", "POST", {"content": "Own post"})[1]
+        fp = followed.call("/posts", "POST", {"content": "Followed achievement", "game": "Valorant"})[1]
+        cp = connected.call("/posts", "POST", {"content": "Connected achievement", "game": "League of Legends"})[1]
+        pp = pending.call("/posts", "POST", {"content": "Pending request post"})[1]
+        sp = stranger.call("/posts", "POST", {"content": "Stranger post"})[1]
+        team = self.team(followed)
+        branded = followed.call("/posts", "POST", {"content": "Team announcement", "publisher_type": "team", "publisher_id": team["id"]})[1]
+        self.assertEqual(viewer.call(f"/users/{f['id']}/follow", "POST")[0], 200)
+        self.assertEqual(viewer.call(f"/users/{c['id']}/connect", "POST")[0], 200)
+        self.assertEqual(pending.call(f"/users/{user['id']}/connect", "POST")[0], 200)
+
+        def ids(path):
+            status, posts = viewer.call(path)
+            self.assertEqual(status, 200, posts)
+            result = [post["id"] for post in posts]
+            self.assertEqual(len(result), len(set(result)))
+            return set(result)
+
+        self.assertEqual(ids("/posts?feed=home"), {own["id"], fp["id"]})
+        self.assertEqual(connected.call(f"/users/{user['id']}/connect/accept", "POST")[0], 200)
+        self.assertEqual(ids("/posts?feed=home"), {own["id"], fp["id"], cp["id"]})
+        self.assertEqual(ids("/posts?feed=following"), {fp["id"]})
+        self.assertEqual(ids("/posts?feed=connections"), {cp["id"]})
+        self.assertEqual(ids("/posts?feed=all"), {own["id"], fp["id"], cp["id"], pp["id"], sp["id"], branded["id"]})
+        self.assertEqual(ids("/posts?feed=following&game=League%20of%20Legends"), set())
+        self.assertEqual(ids("/posts?feed=following&game=Valorant&q=achievement"), {fp["id"]})
+        self.assertEqual(ids("/posts?feed=connections&q=Stranger"), set())
+        self.assertEqual(ids(f"/posts?feed=home&user_id={p['id']}"), {own["id"], fp["id"], cp["id"]})
+        for feed in ("home", "following", "connections"):
+            self.assertEqual(Client(self.base).call(f"/posts?feed={feed}")[0], 401)
+        self.assertEqual(viewer.call("/posts?feed=invalid")[0], 422)
+        self.assertEqual(viewer.call(f"/users/{c['id']}/follow", "POST")[0], 200)
+        self.assertEqual(ids("/posts?feed=home"), {own["id"], fp["id"], cp["id"]})
+        self.assertEqual(viewer.call(f"/users/{c['id']}/connect", "DELETE")[0], 200)
+        self.assertEqual(ids("/posts?feed=home"), {own["id"], fp["id"], cp["id"]})
+        self.assertEqual(ids("/posts?feed=connections"), set())
+        self.assertEqual(viewer.call(f"/users/{c['id']}/follow", "DELETE")[0], 200)
+        self.assertEqual(ids("/posts?feed=home"), {own["id"], fp["id"]})
+        self.assertEqual(viewer.call(f"/users/{f['id']}/follow", "DELETE")[0], 200)
+        self.assertEqual(ids("/posts?feed=home"), {own["id"]})
+        forged = {"name": user["name"], "headline": "", "bio": "", "game": "Valorant", "country": "Colombia", "available": True, "connections": [p["id"]], "following": [p["id"]], "incoming_requests": [p["id"]]}
+        updated = viewer.call("/users/me", "PUT", forged)[1]
+        self.assertEqual(updated["connections"], [])
+        self.assertEqual(updated["following"], [])
+        self.assertEqual(updated["incoming_requests"], [p["id"]])
+
+    def test_10_opposite_requests_do_not_auto_accept_and_acceptance_is_atomic(self):
+        first, a, _ = self.player()
+        second, b, _ = self.player()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(first.call, f"/users/{b['id']}/connect", "POST"), pool.submit(second.call, f"/users/{a['id']}/connect", "POST")]
+            statuses = [future.result()[0] for future in futures]
+        self.assertCountEqual(statuses, [200, 409])
+        aa, bb = first.call("/auth/me")[1], second.call("/auth/me")[1]
+        self.assertEqual(aa["connections"], [])
+        self.assertEqual(bb["connections"], [])
+        receiver, sender_id, receiver_id = (second, a["id"], b["id"]) if aa["outgoing_requests"] else (first, b["id"], a["id"])
+        path = f"/users/{sender_id}/connect/accept"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(lambda _: receiver.call(path, "POST")[0], range(2)))
+        self.assertCountEqual(statuses, [200, 409])
+        self.assertEqual(first.call("/auth/me")[1]["connections"], [b["id"]])
+        self.assertEqual(second.call("/auth/me")[1]["connections"], [a["id"]])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            statuses = list(pool.map(lambda _: first.call(f"/users/{b['id']}/follow", "POST")[0], range(8)))
+        self.assertEqual(statuses, [200] * 8)
+        self.assertEqual(first.call("/auth/me")[1]["following"], [b["id"]])
 
     def test_03_concurrent_capacity_and_bracket(self):
         owner, _, _ = self.player()

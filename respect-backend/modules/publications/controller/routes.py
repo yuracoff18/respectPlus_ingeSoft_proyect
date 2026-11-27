@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
+from typing import Literal
 from core.dependencies import get_store
-from modules.auth.dependencies import current_user
+from modules.auth.dependencies import current_user, optional_user
 from modules.players.repository.repository import PlayerRepository
 from modules.publications.repository.repository import PublicationRepository
 from modules.publications.schemas import Content, NewPost
@@ -14,8 +15,8 @@ def get_service(store=Depends(get_store)):
 
 
 @router.get("")
-def posts(game: str = "", author: str = "", q: str = "", service=Depends(get_service)):
-    return service.list(game, author, q)
+def posts(game: str = "", author: str = "", q: str = "", feed: Literal["all", "home", "following", "connections"] = "all", user=Depends(optional_user), service=Depends(get_service)):
+    return service.list(game, author, q, feed, user)
 
 
 @router.post("", status_code=201)

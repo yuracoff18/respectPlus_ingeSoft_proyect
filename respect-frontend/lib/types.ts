@@ -13,7 +13,7 @@ export type Player = {
   game_profiles: Record<string, GameProfile>;
   account_type: AccountType; profile_href: string; sponsor_id?: string;
 };
-export type User = Player & { email: string; role: "player" | "admin" };
+export type User = Player & { email: string; role: "player" | "admin"; following: string[]; incoming_requests: string[]; outgoing_requests: string[] };
 export type Comment = { id: string; author: Player; content: string; created_at: string };
 export type Publisher = { id: string; type: "player" | "team" | "sponsor"; name: string; color: string; href: string };
 export type Post = { id: string; author: Player; publisher: Publisher; content: string; game: string; created_at: string; likes: string[]; comments: Comment[]; demo?: boolean };

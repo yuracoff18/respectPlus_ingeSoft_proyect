@@ -11,3 +11,4 @@ Docker/.env
 **/*.tsbuildinfo
 test-results/
 tmp/
+*.rar

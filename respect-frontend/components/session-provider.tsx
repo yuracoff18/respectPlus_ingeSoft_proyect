@@ -12,7 +12,9 @@ const Context = createContext<Session | null>(null);
 export function useSession() { const value = useContext(Context); if (!value) throw new Error("SessionProvider missing"); return value; }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
+  const sessionVersion = useRef(0);
+  const setUser = useCallback((value: User | null) => { sessionVersion.current += 1; setUserState(value); }, []);
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState<"login" | "register" | null>(null);
   const [registrationType, setRegistrationType] = useState<AccountType>("player");
@@ -22,12 +24,27 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const sessionRequest = useRef<Promise<User | null> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
+    const version = sessionVersion.current;
     const request = api<User>("/auth/me").catch(() => null);
     sessionRequest.current = request;
     let active = true;
-    void request.then(value => { if (active) { setUser(value); setReady(true); } });
+    void request.then(value => { if (active) { if (version === sessionVersion.current) setUser(value); setReady(true); } });
     return () => { active = false; if (timer.current) clearTimeout(timer.current); };
   }, []);
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const identifier = user.id;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      const version = sessionVersion.current;
+      void api<User>("/auth/me").then(value => { if (active && value.id === identifier && version === sessionVersion.current) setUser(value); }).catch(() => {});
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const interval = setInterval(refresh, 30000);
+    return () => { active = false; clearInterval(interval); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [user?.id]);
   const toast = useCallback((message: string) => { setNotice(message); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setNotice(""), 4500); }, []);
   const openAuth = (mode: "login" | "register" = "register", accountType: AccountType = "player") => { pending.current = null; setRegistrationType(accountType); setAuth(mode); };
   const requireAuth = (action: (user: User) => void) => {

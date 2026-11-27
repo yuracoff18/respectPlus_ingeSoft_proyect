@@ -1,6 +1,9 @@
 import type { CSSProperties } from "react";
 
 const paths: Record<string, React.ReactNode> = {
+  home: <><path d="m3 10 9-7 9 7v10H3V10Z" /><path d="M9 20v-7h6v7" /></>,
+  follow: <><circle cx="9" cy="7" r="4" /><path d="M2 21v-3a7 7 0 0 1 14 0v3m3-14v6m-3-3h6" /></>,
+  refresh: <><path d="M20 7a9 9 0 1 0 1 8M20 3v5h-5" /></>,
   flag: <><path d="M5 21V3m0 1c5-4 9 4 15 0v10c-6 4-10-4-15 0" /></>,
   arrow: <><path d="M4 12h15M13 5l7 7-7 7" /></>,
   diagonal: <><path d="M6 18 18 6M6 6h12v12" /></>,

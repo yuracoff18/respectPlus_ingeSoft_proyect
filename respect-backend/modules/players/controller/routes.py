@@ -27,6 +27,3 @@ def profile(identifier: str, service=Depends(get_service)):
     return service.profile(identifier)
 
 
-@router.post("/{identifier}/connect")
-def connect(identifier: str, user=Depends(current_user), service=Depends(get_service)):
-    return service.connect(identifier, user)

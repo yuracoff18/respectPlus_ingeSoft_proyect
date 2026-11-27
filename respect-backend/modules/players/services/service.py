@@ -25,17 +25,3 @@ class PlayerService:
             current.update(data.model_dump())
             return own_user(self.repository.save(current))
 
-    def connect(self, identifier, user):
-        with lock:
-            target = self.repository.require_active(identifier)
-            current = self.repository.require(user["id"])
-            if identifier == current["id"]:
-                raise HTTPException(400, "No puedes conectar contigo mismo.")
-            connected = identifier not in current["connections"]
-            for first, second in [(current, target), (target, current)]:
-                if connected:
-                    first["connections"] = list(dict.fromkeys([*first["connections"], second["id"]]))
-                else:
-                    first["connections"] = [value for value in first["connections"] if value != second["id"]]
-                self.repository.save(first)
-            return own_user(current)

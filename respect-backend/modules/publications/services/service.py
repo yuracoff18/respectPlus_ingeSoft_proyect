@@ -31,8 +31,16 @@ class PublicationService:
             raise HTTPException(404, "Esta publicación no está disponible.")
         return post
 
-    def list(self, game="", author="", q=""):
+    def list(self, game="", author="", q="", feed="all", user=None):
+        if feed != "all" and user is None:
+            raise HTTPException(401, "Inicia sesión para ver las publicaciones de tu red.")
         posts = [post for post in self.repository.all() if self.visible(post) and (not game or post["game"] == game) and (not author or post["author_id"] == author) and (not q or q.casefold() in post["content"].casefold())]
+        if feed != "all":
+            current = self.players.require_active(user["id"])
+            following = set(current.get("following", []))
+            connections = {identifier for identifier in current.get("connections", []) if current["id"] in (self.players.get(identifier) or {}).get("connections", [])}
+            relevant = following if feed == "following" else connections if feed == "connections" else following | connections
+            posts = [post for post in posts if (feed == "home" and post["author_id"] == current["id"]) or (post.get("publisher_type", "player") == "player" and (post.get("publisher_id") or post["author_id"]) in relevant)]
         return [self.view(post) for post in sorted(posts, key=lambda value: value["created_at"], reverse=True)]
 
     def create(self, data, user):
